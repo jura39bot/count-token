@@ -1,27 +1,27 @@
 # 📊 Récapitulatif Token OpenClaw - Mensuel
 
-*Généré le: 2026-12-11 07:15:10*
+*Généré le: 2026-12-12 07:15:13*
 
 
 ## Décembre 2026
 
-- **Input tokens**: 16,737,918
-- **Output tokens**: 511,736
-- **Total tokens**: 17,249,654
-- **Cache read**: 625,514,496
+- **Input tokens**: 19,133,519
+- **Output tokens**: 590,007
+- **Total tokens**: 19,723,526
+- **Cache read**: 730,762,624
 - **Cache write**: 0
-- **Jours actifs**: 11
-- **Requêtes**: 2,721
+- **Jours actifs**: 12
+- **Requêtes**: 3,129
 
 ## Novembre 2026
 
-- **Input tokens**: 75,464,253
-- **Output tokens**: 1,104,801
-- **Total tokens**: 76,569,054
-- **Cache read**: 1,001,991,936
+- **Input tokens**: 75,233,298
+- **Output tokens**: 1,091,815
+- **Total tokens**: 76,325,113
+- **Cache read**: 1,000,624,256
 - **Cache write**: 0
 - **Jours actifs**: 30
-- **Requêtes**: 5,054
+- **Requêtes**: 4,996
 
 ## Octobre 2026
 
