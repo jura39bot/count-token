@@ -17,6 +17,8 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 from collections import defaultdict
+from datetime import timezone, timedelta
+from zoneinfo import ZoneInfo
 
 # Config
 SESSIONS_DIR = Path("/root/.openclaw/agents/main/sessions")
@@ -265,6 +267,109 @@ def print_today_stats(daily_stats):
         print(f"\n📅 Aujourd'hui ({today}) - Pas de données")
 
 
+
+TZ = ZoneInfo("Europe/Paris")
+
+
+def _event_events():
+    """Return [(datetime UTC, usage)] from the SQLite store."""
+    out = []
+    if not AGENT_DB.exists():
+        return out
+    import sqlite3
+
+    try:
+        conn = sqlite3.connect(f"file:{AGENT_DB}?mode=ro", uri=True)
+        rows = conn.execute(
+            "select event_json from transcript_events where event_json like '%\"usage\"%'"
+        )
+        for (event_json,) in rows:
+            try:
+                record = json.loads(event_json)
+            except json.JSONDecodeError:
+                continue
+            if record.get("type") != "message":
+                continue
+            message = record.get("message")
+            if not isinstance(message, dict):
+                continue
+            usage = message.get("usage")
+            ts = record.get("timestamp")
+            if not usage or not ts:
+                continue
+            try:
+                dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            out.append((dt, usage))
+    except sqlite3.Error:
+        return out
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return out
+
+
+def _window(events, start, end):
+    """Sum usage for start <= timestamp < end (tz-aware datetimes)."""
+    st = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "requests": 0, "cost": 0.0}
+    for dt, usage in events:
+        if start <= dt < end:
+            st["input"] += usage.get("input", 0)
+            st["output"] += usage.get("output", 0)
+            st["cache_read"] += usage.get("cacheRead", 0)
+            st["cache_write"] += usage.get("cacheWrite", 0)
+            st["requests"] += 1
+            cost = usage.get("cost")
+            if isinstance(cost, dict):
+                st["cost"] += sum(
+                    float(cost.get(k, 0) or 0) for k in ("input", "output", "cacheRead", "cacheWrite")
+                )
+    return st
+
+
+def print_rolling_24h():
+    """Fenêtre glissante de 07:00 hier à 07:00 aujourd'hui (Europe/Paris)."""
+    events = _event_events()
+    if not events:
+        print("\n🕖 Dernières 24 h : aucune donnée")
+        return
+    now = datetime.now(TZ)
+    end = now.replace(hour=7, minute=0, second=0, microsecond=0)
+    if now <= end:
+        end = end - timedelta(days=1)
+    start = end - timedelta(days=1)
+    st = _window(events, start, end)
+    total = st["input"] + st["output"]
+    print(f"\n🕖 Dernières 24 h ({start.strftime('%d/%m %H:%M')} → {end.strftime('%d/%m %H:%M')}, heure de Paris)")
+    print(f"   Input:  {st['input']:,}")
+    print(f"   Output: {st['output']:,}")
+    print(f"   Total:  {total:,} (entrée + sortie ; cache lu {st['cache_read']:,} à part)")
+    print(f"   Requêtes: {st['requests']}")
+    print(f"   Coût météorisé (prix liste): ${st['cost']:.2f}")
+
+
+def print_weekly_if_monday():
+    """Le lundi : récap de la semaine précédente (lundi 00:00 → dimanche 24:00)."""
+    now = datetime.now(TZ)
+    if now.weekday() != 0:
+        return
+    events = _event_events()
+    week_start = (now - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
+    week_end = week_start + timedelta(days=7)
+    st = _window(events, week_start, week_end)
+    total = st["input"] + st["output"]
+    print(f"\n🗓️ Semaine écoulée ({week_start.strftime('%d/%m')} → {(week_end - timedelta(days=1)).strftime('%d/%m')})")
+    print(f"   Total: {total:,} tokens · input {st['input']:,} · output {st['output']:,}")
+    print(f"   Requêtes: {st['requests']} · coût météorisé: ${st['cost']:.2f}")
+    # celle d'avant-hier encore : semaine avant
+    prev_start = week_start - timedelta(days=7)
+    st2 = _window(events, prev_start, week_start)
+    print(f"   Semaine d'avant: {st2['input'] + st2['output']:,} tokens · {st2['requests']} req · ${st2['cost']:.2f}")
+
+
 def main():
     print("🔄 Parsing OpenClaw sessions...")
 
@@ -300,6 +405,9 @@ def main():
 
     # Print today's stats
     print_today_stats(daily_stats)
+
+    print_rolling_24h()
+    print_weekly_if_monday()
 
     # Print last 7 days summary
     sorted_dates = sorted(daily_stats.keys(), reverse=True)[:7]
